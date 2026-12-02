@@ -1,0 +1,32 @@
+name: Instagram paylaşımı
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      kuru:
+        description: "1 = kuru deneme (Instagram'a hiçbir şey çıkmaz)"
+        default: "1"
+permissions:
+  contents: write
+concurrency: yayin
+jobs:
+  yayinla:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Zamanı gelenleri paylaş
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          KURU: ${{ github.event.inputs.kuru || '0' }}
+        run: python yayinla.py
+      - name: Paylaşılanları işaretle
+        run: |
+          git config user.name "Quattro English"
+          git config user.email "292231513+butunugur-gif@users.noreply.github.com"
+          git add kuyruk
+          git diff --cached --quiet || (git commit -m "Paylaşıldı: $(date -u +%FT%TZ)" && git push)
