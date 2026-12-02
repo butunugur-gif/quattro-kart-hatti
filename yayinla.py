@@ -9,7 +9,8 @@ KURU=1 → yalnız kapsayıcı oluşturur (Instagram'a hiçbir şey çıkmaz): b
 """
 import datetime as dt, json, os, sys, time, urllib.parse, urllib.request
 
-TOKEN, IG = os.environ["IG_TOKEN"].strip(), os.environ["IG_USER_ID"].strip()
+TOKEN = os.environ["IG_TOKEN"].replace("Feff", "").strip()
+IG = os.environ["IG_USER_ID"].replace("Feff", "").strip()
 KURU = os.environ.get("KURU") == "1"
 REPO = os.environ.get("GITHUB_REPOSITORY", "butunugur-gif/quattro-kart-hatti")
 API = "https://graph.facebook.com/v24.0/"
