@@ -7,6 +7,9 @@ on:
       kuru:
         description: "1 = kuru deneme (Instagram'a hiçbir şey çıkmaz)"
         default: "1"
+      klasor:
+        description: "kuru denemede yalnız bu klasörler (ör. CURR; virgülle birden çok; boş = hepsi)"
+        default: ""
 permissions:
   contents: write
 concurrency: yayin
@@ -25,6 +28,7 @@ jobs:
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           KURU: ${{ github.event.inputs.kuru || '0' }}
+          SADECE: ${{ github.event.inputs.klasor || '' }}
         run: python yayinla.py
       - name: Paylaşılanları işaretle
         run: |

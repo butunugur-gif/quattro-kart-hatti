@@ -12,6 +12,8 @@ import datetime as dt, json, os, sys, time, urllib.parse, urllib.request
 TOKEN = os.environ["IG_TOKEN"].replace("﻿", "").strip()
 IG = os.environ["IG_USER_ID"].replace("﻿", "").strip()
 KURU = os.environ.get("KURU") == "1"
+# kuru denemede yalnız adı bu parçalardan birini içeren klasörler (boş = hepsi); ör. "CURR"
+SADECE = [x.strip() for x in os.environ.get("SADECE", "").split(",") if x.strip()]
 REPO = os.environ.get("GITHUB_REPOSITORY", "butunugur-gif/quattro-kart-hatti")
 API = "https://graph.facebook.com/v24.0/"
 HAM = "https://raw.githubusercontent.com/%s/main/" % REPO
@@ -21,11 +23,18 @@ def istek(yol, veri=None):
     url = API + yol
     data = urllib.parse.urlencode(veri).encode() if veri is not None else None
     r = urllib.request.Request(url, data=data, headers={"Authorization": "Bearer " + TOKEN})
-    try:
-        with urllib.request.urlopen(r, timeout=60) as y:
-            return json.load(y)
-    except urllib.error.HTTPError as e:
-        raise RuntimeError("%s → %s" % (yol.split("?")[0], e.read().decode()[:400]))
+    for deneme in range(4):
+        try:
+            with urllib.request.urlopen(r, timeout=60) as y:
+                return json.load(y)
+        except urllib.error.HTTPError as e:
+            govde = e.read().decode()[:400]
+            # (#4/#17/#32) istek sınırı, geçici: bekle, yeniden dene
+            if deneme < 3 and ('"is_transient":true' in govde or '"code":4,' in govde or '"code":17,' in govde):
+                print("geçici istek sınırı, %d sn bekleniyor..." % (120 * (deneme + 1)))
+                time.sleep(120 * (deneme + 1))
+                continue
+            raise RuntimeError("%s → %s" % (yol.split("?")[0], govde))
 
 
 def hazir_bekle(cid):
@@ -75,6 +84,8 @@ def main():
             continue
         plan = json.load(open(os.path.join(yol, "plan.json"), encoding="utf-8"))
         if dt.datetime.fromisoformat(plan["zaman"]) > simdi and not KURU:
+            continue
+        if KURU and SADECE and not any(x in klasor for x in SADECE):
             continue
         print("==>", klasor, "(kuru deneme)" if KURU else "")
         paylas(klasor, plan)
