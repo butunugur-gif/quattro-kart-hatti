@@ -31,6 +31,7 @@ jobs:
           SADECE: ${{ github.event.inputs.klasor || '' }}
         run: python yayinla.py
       - name: Paylaşılanları işaretle
+        if: always()   # paylaşım yarıda düşse bile yapılanlar kaydedilsin (çift paylaşım olmasın)
         run: |
           git config user.name "Quattro English"
           git config user.email "292231513+butunugur-gif@users.noreply.github.com"

@@ -23,29 +23,43 @@ def istek(yol, veri=None):
     url = API + yol
     data = urllib.parse.urlencode(veri).encode() if veri is not None else None
     r = urllib.request.Request(url, data=data, headers={"Authorization": "Bearer " + TOKEN})
-    for deneme in range(4):
+    # (#4/#17/#32) istek sınırı geçicidir; Meta'nın penceresi ~1 saat → toplam ~75 dk beklemeye kadar dene
+    beklemeler = [120, 300, 600, 900, 1200, 1500]
+    for deneme in range(len(beklemeler) + 1):
         try:
             with urllib.request.urlopen(r, timeout=60) as y:
                 return json.load(y)
         except urllib.error.HTTPError as e:
             govde = e.read().decode()[:400]
-            # (#4/#17/#32) istek sınırı, geçici: bekle, yeniden dene
-            if deneme < 3 and ('"is_transient":true' in govde or '"code":4,' in govde or '"code":17,' in govde):
-                print("geçici istek sınırı, %d sn bekleniyor..." % (120 * (deneme + 1)))
-                time.sleep(120 * (deneme + 1))
+            if deneme < len(beklemeler) and ('"is_transient":true' in govde or '"code":4,' in govde
+                                             or '"code":17,' in govde or '"code":32,' in govde):
+                print("geçici istek sınırı, %d sn bekleniyor..." % beklemeler[deneme])
+                time.sleep(beklemeler[deneme])
                 continue
             raise RuntimeError("%s → %s" % (yol.split("?")[0], govde))
 
 
 def hazir_bekle(cid):
-    for _ in range(30):
+    # seyrek sor: istek sınırını kemirmesin (eskiden 5 sn'de bir)
+    time.sleep(10)
+    for _ in range(40):
         d = istek("%s?fields=status_code" % cid)
         if d.get("status_code") == "FINISHED":
             return
         if d.get("status_code") == "ERROR":
             raise RuntimeError("kapsayıcı hata: %s" % cid)
-        time.sleep(5)
+        time.sleep(15)
     raise RuntimeError("kapsayıcı zaman aşımı: %s" % cid)
+
+
+def ilerleme_oku(yol):
+    p = os.path.join(yol, "ilerleme.json")
+    return json.load(open(p, encoding="utf-8")) if os.path.isfile(p) else {}
+
+
+def ilerleme_yaz(yol, ilr):
+    # yarıda düşen koşuda paylaşılanlar bir daha paylaşılmasın
+    json.dump(ilr, open(os.path.join(yol, "ilerleme.json"), "w", encoding="utf-8"), ensure_ascii=False)
 
 
 def url(klasor, ad):
@@ -54,8 +68,9 @@ def url(klasor, ad):
 
 def paylas(klasor, plan):
     yol = os.path.join("kuyruk", klasor)
+    ilr = {} if KURU else ilerleme_oku(yol)
     kartlar = plan.get("kartlar", [])
-    if kartlar:
+    if kartlar and not ilr.get("gonderi"):
         cocuk = [istek(IG + "/media", {"image_url": url(klasor, k), "is_carousel_item": "true"})["id"]
                  for k in kartlar]
         for c in cocuk:
@@ -65,13 +80,20 @@ def paylas(klasor, plan):
         hazir_bekle(kap)
         print("carousel kapsayıcı hazır:", kap, "(%d kart)" % len(cocuk))
         if not KURU:
-            print("PAYLAŞILDI gönderi:", istek(IG + "/media_publish", {"creation_id": kap})["id"])
+            ilr["gonderi"] = istek(IG + "/media_publish", {"creation_id": kap})["id"]
+            ilerleme_yaz(yol, ilr)
+            print("PAYLAŞILDI gönderi:", ilr["gonderi"])
     for s in plan.get("storyler", []):
+        if s in ilr.get("storyler", []):
+            print("story zaten paylaşılmış, atlanıyor:", s)
+            continue
         kap = istek(IG + "/media", {"media_type": "STORIES", "image_url": url(klasor, s)})["id"]
         hazir_bekle(kap)
         print("story kapsayıcı hazır:", s)
         if not KURU:
             print("PAYLAŞILDI story:", istek(IG + "/media_publish", {"creation_id": kap})["id"])
+            ilr.setdefault("storyler", []).append(s)
+            ilerleme_yaz(yol, ilr)
             time.sleep(3)
 
 
