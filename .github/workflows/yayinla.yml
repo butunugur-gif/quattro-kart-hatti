@@ -23,6 +23,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Gecikme kapisi denetimi   # kapi dusse paylasim yapilmaz
+        run: python test_gecikme_kapisi.py
       - name: Zamanı gelenleri paylaş
         env:
           IG_TOKEN: ${{ secrets.IG_TOKEN }}

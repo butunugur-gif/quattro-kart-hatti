@@ -14,6 +14,9 @@ IG = os.environ["IG_USER_ID"].replace("﻿", "").strip()
 KURU = os.environ.get("KURU") == "1"
 # kuru denemede yalnız adı bu parçalardan birini içeren klasörler (boş = hepsi); ör. "CURR"
 SADECE = [x.strip() for x in os.environ.get("SADECE", "").split(",") if x.strip()]
+# GECİKME KAPISI: yuvasını bu kadar çok kaçıran iş yanlış saatte paylaşılmaz, ileri tarihe alınır
+TOLERANS = dt.timedelta(hours=float(os.environ.get("TOLERANS_SAAT", "2")))
+ERTELEME_SINIRI = int(os.environ.get("ERTELEME_SINIRI", "2"))
 REPO = os.environ.get("GITHUB_REPOSITORY", "butunugur-gif/quattro-kart-hatti")
 API = "https://graph.facebook.com/v24.0/"
 HAM = "https://raw.githubusercontent.com/%s/main/" % REPO
@@ -97,24 +100,84 @@ def paylas(klasor, plan):
             time.sleep(3)
 
 
+def yuvalar_oku():
+    """Kuyruktaki bütün planların saatini topla: aynı yuvaya ikinci iş konmasın."""
+    dolu = set()
+    for ad in sorted(os.listdir("kuyruk")):
+        p = os.path.join("kuyruk", ad, "plan.json")
+        if not os.path.isfile(p):
+            continue
+        try:
+            dolu.add(dt.datetime.fromisoformat(json.load(open(p, encoding="utf-8"))["zaman"]).isoformat())
+        except Exception:
+            pass
+    return dolu
+
+
+def sonraki_yuva(zaman, simdi, dolu):
+    """Kaçan işi KENDİ saatinde (07.00 story / 19.00 gönderi) ilk boş güne taşı."""
+    g = zaman
+    for _ in range(14):
+        g += dt.timedelta(days=1)
+        if g > simdi + dt.timedelta(minutes=10) and g.isoformat() not in dolu:
+            return g
+    return None
+
+
+def ertele(yol, plan, zaman, simdi, dolu, gecikme):
+    """Yuvasını kaçırmış işi ileri tarihe planlar. True → bu koşuda paylaşılmaz."""
+    sayi = int(plan.get("erteleme", 0))
+    if sayi >= ERTELEME_SINIRI:
+        print("   · %d kez ertelendi; daha bekletmiyorum, şimdi paylaşılıyor" % sayi)
+        return False
+    yeni = sonraki_yuva(zaman, simdi, dolu)
+    if yeni is None:
+        print("   · 14 gün içinde boş yuva yok; şimdi paylaşılıyor")
+        return False
+    plan["zaman"] = yeni.isoformat()
+    plan["erteleme"] = sayi + 1
+    plan.setdefault("erteleme_kaydi", []).append(
+        {"eski": zaman.isoformat(), "yeni": yeni.isoformat(),
+         "gecikme_saat": round(gecikme.total_seconds() / 3600, 1)})
+    json.dump(plan, open(os.path.join(yol, "plan.json"), "w", encoding="utf-8"), ensure_ascii=False)
+    open(os.path.join(yol, "ERTELENDI.txt"), "w", encoding="utf-8").write(
+        "Yuvası %s idi, %.1f saat kaçtı (bilgisayar kapalı / cron gecikmesi).\n"
+        "Yanlış saatte paylaşılmasın diye %s yuvasına alındı.\n" % (zaman.isoformat(),
+                                                                    gecikme.total_seconds() / 3600, yeni.isoformat()))
+    dolu.discard(zaman.isoformat())
+    dolu.add(yeni.isoformat())
+    print("   · ERTELENDİ → %s  (yuvasını %.1f saat kaçırmıştı)" % (yeni.isoformat(),
+                                                                   gecikme.total_seconds() / 3600))
+    return True
+
+
 def main():
     simdi = dt.datetime.now(dt.timezone.utc)
-    yapilan = 0
+    dolu = yuvalar_oku()
+    yapilan = ertelenen = 0
     for klasor in sorted(os.listdir("kuyruk")):
         yol = os.path.join("kuyruk", klasor)
         if not os.path.isfile(os.path.join(yol, "plan.json")) or os.path.exists(os.path.join(yol, "YAYINLANDI")):
             continue
         plan = json.load(open(os.path.join(yol, "plan.json"), encoding="utf-8"))
-        if dt.datetime.fromisoformat(plan["zaman"]) > simdi and not KURU:
+        zaman = dt.datetime.fromisoformat(plan["zaman"])
+        if zaman > simdi and not KURU:
             continue
         if KURU and SADECE and not any(x in klasor for x in SADECE):
             continue
+        gecikme = simdi - zaman
+        # yarısı paylaşılmış işi erteleme (kalanı bitsin); yalnız hiç başlamamışı ertele
+        if not KURU and gecikme > TOLERANS and not ilerleme_oku(yol):
+            print("==>", klasor, "— yuvasını kaçırdı")
+            if ertele(yol, plan, zaman, simdi, dolu, gecikme):
+                ertelenen += 1
+                continue
         print("==>", klasor, "(kuru deneme)" if KURU else "")
         paylas(klasor, plan)
         if not KURU:
             open(os.path.join(yol, "YAYINLANDI"), "w").write(simdi.isoformat())
         yapilan += 1
-    print("bitti; işlenen klasör:", yapilan)
+    print("bitti; işlenen klasör: %d · ileri tarihe alınan: %d" % (yapilan, ertelenen))
 
 
 if __name__ == "__main__":
