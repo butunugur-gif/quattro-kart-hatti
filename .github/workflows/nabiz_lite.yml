@@ -1,0 +1,29 @@
+name: IG Lite Nabiz
+on:
+  schedule:
+    - cron: "0 6 * * 0"   # her Pazar 06:00 UTC = 09:00 TR (haftalik buyume snapshot)
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: nabiz
+jobs:
+  nabiz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Buyume snapshot (takipci + gonderi)
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+        run: python nabiz_lite.py
+      - name: Kaydet
+        run: |
+          git config user.name "Quattro English"
+          git config user.email "292231513+butunugur-gif@users.noreply.github.com"
+          git add nabiz
+          git diff --cached --quiet || (git commit -m "Lite Nabiz: $(date -u +%F)" && git push)
