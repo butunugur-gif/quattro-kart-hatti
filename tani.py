@@ -22,7 +22,9 @@ def sor(yol, veri=None):
 for baslik, yol in [
     ("HESAP", "%s?fields=id,username,account_type,media_count,followers_count" % IG),
     ("YAYIN KOTASI (24 sa)", "%s/content_publishing_limit?fields=config,quota_usage" % IG),
-    ("JETON", "debug_token?input_token=%s" % TOKEN),
+    ("JETON İZİNLERİ", "me/permissions"),
+    ("JETON SAHİBİ", "me?fields=id,name"),
+    ("BAĞLI SAYFA/HESAP", "%s?fields=id,username,followers_count,media_count" % IG),
 ]:
     ok, d = sor(yol)
     print("=== %s ===" % baslik)
