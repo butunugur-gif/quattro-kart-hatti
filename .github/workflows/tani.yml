@@ -1,0 +1,25 @@
+name: Yayin ucu tanisi
+on:
+  workflow_dispatch:
+    inputs:
+      gorsel:
+        description: "Sınanacak görselin ham URL'si (boş = yalnız okuma)"
+        default: ""
+permissions:
+  contents: read
+jobs:
+  tani:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tani
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          GORSEL: ${{ github.event.inputs.gorsel }}
+        run: python tani.py
