@@ -31,6 +31,12 @@ for baslik, yol in [
 
 gorsel = os.environ.get("GORSEL", "")
 if gorsel:
-    print("=== STORY KAPSAYICI DENEMESİ (paylaşım YOK) ===")
-    ok, d = sor("%s/media" % IG, {"media_type": "STORIES", "image_url": gorsel})
-    print(("kapsayıcı açıldı: " + json.dumps(d)) if ok else "HATA: " + str(d))
+    for ad, veri in [
+        ("STORY", {"media_type": "STORIES", "image_url": gorsel}),
+        ("FEED (tek görsel)", {"image_url": gorsel, "caption": "deneme"}),
+        ("KARUSEL PARÇASI", {"image_url": gorsel, "is_carousel_item": "true"}),
+    ]:
+        print("=== %s KAPSAYICI DENEMESİ (paylaşım YOK) ===" % ad)
+        ok, d = sor("%s/media" % IG, veri)
+        print(("  kapsayıcı AÇILDI: " + json.dumps(d)) if ok else "  HATA: " + str(d))
+        print()
