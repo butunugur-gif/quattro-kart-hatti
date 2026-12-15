@@ -1,0 +1,6 @@
+# Jeton ve anahtar ASLA bu depoya girmez — depo PUBLIC.
+_gizli/
+*.token
+*.secret
+ig.json
+.env
