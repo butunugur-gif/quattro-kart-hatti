@@ -1,0 +1,21 @@
+name: Reel yükleme denemesi (yayın yok)
+on:
+  workflow_dispatch:
+    inputs:
+      video:
+        default: "08-until-by.mp4"
+permissions:
+  contents: write   # taslak sürümü yalnız yazma yetkisi görebilir
+jobs:
+  dene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -u dene_reel.py "${{ github.event.inputs.video }}"
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          GH_TOKEN: ${{ github.token }}
