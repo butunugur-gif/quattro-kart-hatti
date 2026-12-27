@@ -96,6 +96,7 @@ try:
     m3, p3 = yukle()
     sira = []
     m3.surum_indir = lambda ad, k: sira.append("indir") or "x"
+    m3.imzali_adres = lambda ad: sira.append("adres") or "https://x"
     m3.video_yukle = lambda cid, y: sira.append("yukle")
     m3.saatini_bekle = lambda z: sira.append("bekle " + z.strftime("%H:%M"))
     def istek3(yol, veri=None):
@@ -109,13 +110,29 @@ try:
     m3.istek = istek3
     m3.main()
     denetle("reel · sıra: indir, yükle, saatini bekle, yayınla, hikâye",
-            ["indir", "kap REELS", "yukle", "bekle 07:24", "yayinla", "kap STORIES", "yayinla",   # r1
+            ["adres", "kap REELS", "bekle 07:24", "yayinla", "kap STORIES", "yayinla",   # r1
              "kap STORIES", "yayinla"], sira)                                                       # r4: yalnız hikâye
     denetle("reel · erken hazırlanan işaretlendi", True, os.path.exists(os.path.join(r1, "YAYINLANDI")))
     denetle("reel · saati uzak olana dokunulmadı", False, os.path.exists(os.path.join(r2, "YAYINLANDI")))
     denetle("reel · kaçan Reel kendi saatinde ertesi güne alındı (12 Ara dolu)", "2026-12-13T19:00:00+03:00", oku(r3)["zaman"])
     denetle("reel · önceki koşuda çıkan ikinci kez paylaşılmadı", True, os.path.exists(os.path.join(r4, "YAYINLANDI")))
     denetle("reel · kart gönderisi saatinden önce çıkmaz", False, os.path.exists(os.path.join(r5, "YAYINLANDI")))
+
+    # yedek yol: Meta imzalı adresi işleyemezse doğrudan yükleme devreye girer; hiçbiri olmazsa YAYIN YAPILMAZ
+    sira.clear(); bozuk = {"n": 1}
+    def bekle(cid):
+        if bozuk["n"] > 0:
+            bozuk["n"] -= 1
+            raise RuntimeError("kapsayıcı hata")
+    m3.hazir_bekle = bekle
+    m3.reel_kapsayici("r1-erken", {"reel": "x.mp4", "kapak": "kapak.jpg"}, "a")
+    denetle("reel · imzalı adres düşerse doğrudan yükleme", ["adres", "kap REELS", "indir", "kap REELS", "yukle"], sira)
+    bozuk["n"] = 9; dustu = False
+    try:
+        m3.reel_kapsayici("r1-erken", {"reel": "x.mp4", "kapak": "kapak.jpg"}, "a")
+    except RuntimeError:
+        dustu = True
+    denetle("reel · hiçbir yol hazır demezse yayın yok, koşu hata verir", (True, False), (dustu, "yayinla" in sira))
 
     # gerçek kuyruktaki Reel planları: dosyalar yerinde, açıklama sınırların içinde
     for ad in sorted(os.listdir(KUYRUK_GERCEK)):

@@ -5,7 +5,7 @@ kuyruk/<klasör>/plan.json  →  {"zaman": "2026-12-02T21:00:00+03:00",
                                 "kartlar": ["01.jpg", ...], "storyler": ["s1.jpg", ...],
                                 "aciklama": "aciklama.txt"}
 REEL (27 Ara 2026): plan'da "reel": "<dosya>.mp4" + "kapak": "kapak.jpg" varsa iş bir Reel'dir. Video depoya girmez:
-taslak sürümde (REEL_SURUM) durur, koşu sırasında indirilip Meta'ya doğrudan yüklenir. Reel işi saatinden
+taslak sürümde (REEL_SURUM) durur, Meta onu kısa ömürlü imzalı adresten çeker. Reel işi saatinden
 ERKEN_DK önce ele alınır (yükleme + işleme), TAM saatinde yayınlanır, "storyler" hemen ardından çıkar.
 Zamanı gelmiş ve içinde YAYINLANDI dosyası olmayan her klasör paylaşılır; sonra işaretlenir.
 KURU=1 → yalnız kapsayıcı oluşturur (Instagram'a hiçbir şey çıkmaz): bağlantı/görsel testi.
@@ -70,29 +70,64 @@ def surum_indir(ad, klasor):
     return yol
 
 
+def imzali_adres(ad):
+    """Taslak sürümdeki videonun kısa ömürlü imzalı adresi: Meta buradan çeker, dosya herkese açılmaz."""
+    c = subprocess.run(["gh", "api", "repos/%s/releases" % REPO], capture_output=True, text=True, check=True, timeout=60).stdout
+    a = [x for s in json.loads(c) if s["tag_name"] == REEL_SURUM for x in s["assets"] if x["name"] == ad]
+    if not a:
+        raise RuntimeError("Reel dosyası depoda yok: %s" % ad)
+
+    class Dur(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kw):
+            return None
+    try:
+        urllib.request.build_opener(Dur).open(urllib.request.Request(a[0]["url"], headers={
+            "Authorization": "Bearer " + os.environ.get("GH_TOKEN", ""), "Accept": "application/octet-stream"}), timeout=60)
+    except urllib.error.HTTPError as e:
+        if e.code in (301, 302, 307) and e.headers.get("Location"):
+            return e.headers["Location"]
+        raise RuntimeError("imzalı adres alınamadı: HTTP %d" % e.code)
+    raise RuntimeError("imzalı adres alınamadı")
+
+
 def video_yukle(cid, yol):
-    """Videoyu Meta'ya doğrudan yükler (rupload). Aynı kapsayıcıya baştan yükleme güvenlidir; 3 kez denenir."""
+    """YEDEK yol: videoyu Meta'ya doğrudan yükler. Cevap hata dese de video işlenmiş olabiliyor (27 Ara 2026
+    teşhisi) → son sözü kapsayıcının durumu söyler (hazir_bekle); burada yalnız not düşülür."""
     boy = os.path.getsize(yol)
-    for deneme in range(3):
-        with open(yol, "rb") as f:
-            r = urllib.request.Request(API.replace("graph.facebook.com", "rupload.facebook.com/ig-api-upload") + cid,
-                                       data=f, method="POST",
-                                       headers={"Authorization": "OAuth " + TOKEN, "offset": "0",
-                                                "file_size": str(boy), "Content-Length": str(boy),
-                                                "Content-Type": "application/octet-stream"})
-            try:
-                with urllib.request.urlopen(r, timeout=600) as y:
-                    d = json.load(y)
-                if d.get("success"):
-                    return
-                hata = json.dumps(d)[:300]
-            except urllib.error.HTTPError as e:
-                hata = e.read().decode(errors="replace")[:400]
-            except OSError as e:
-                hata = repr(e)[:300]
-        print("yükleme denemesi %d olmadı: %s" % (deneme + 1, hata))
-        time.sleep(20)
-    raise RuntimeError("Reel yüklenemedi: " + hata)
+    with open(yol, "rb") as f:
+        r = urllib.request.Request(API.replace("graph.facebook.com", "rupload.facebook.com/ig-api-upload") + cid,
+                                   data=f, method="POST",
+                                   headers={"Authorization": "OAuth " + TOKEN, "offset": "0",
+                                            "file_size": str(boy), "Content-Length": str(boy)})
+        try:
+            with urllib.request.urlopen(r, timeout=600) as y:
+                print("yükleme cevabı:", y.read().decode(errors="replace")[:200])
+        except urllib.error.HTTPError as e:
+            print("yükleme cevabı %d (duruma bakılacak): %s" % (e.code, e.read().decode(errors="replace")[:200]))
+        except OSError as e:
+            print("yükleme koptu (duruma bakılacak):", repr(e)[:200])
+
+
+def reel_kapsayici(klasor, plan, acik):
+    """Yayına hazır kapsayıcı döndürür. Yol 1: imzalı adres · Yol 2: doğrudan yükleme · Yol 3: yeniden imzalı adres."""
+    ortak = {"media_type": "REELS", "caption": acik, "cover_url": url(klasor, plan["kapak"]), "share_to_feed": "true"}
+    son = None
+    for yontem in ("adres", "yukleme", "adres"):
+        try:
+            if yontem == "adres":
+                kap = istek(IG + "/media", dict(ortak, video_url=imzali_adres(plan["reel"])))["id"]
+            else:
+                with tempfile.TemporaryDirectory() as gecici:
+                    video = surum_indir(plan["reel"], gecici)
+                    kap = istek(IG + "/media", dict(ortak, upload_type="resumable"))["id"]
+                    video_yukle(kap, video)
+            hazir_bekle(kap)
+            print("Reel hazır (%s): %s" % (yontem, kap))
+            return kap
+        except Exception as e:
+            son = e
+            print("Reel yolu olmadı (%s): %s" % (yontem, str(e)[:300]))
+    raise RuntimeError("Reel hazırlanamadı: %s" % str(son)[:300])
 
 
 def saatini_bekle(zaman):
@@ -114,13 +149,7 @@ def reel_paylas(klasor, plan, ilr, yol):
         ilerleme_yaz(yol, ilr)
         return
     acik = open(os.path.join(yol, plan["aciklama"]), encoding="utf-8").read().strip()
-    with tempfile.TemporaryDirectory() as gecici:
-        video = surum_indir(plan["reel"], gecici)
-        kap = istek(IG + "/media", {"media_type": "REELS", "upload_type": "resumable", "caption": acik,
-                                    "cover_url": url(klasor, plan["kapak"]), "share_to_feed": "true"})["id"]
-        video_yukle(kap, video)
-    hazir_bekle(kap)
-    print("Reel kapsayıcı hazır:", kap)
+    kap = reel_kapsayici(klasor, plan, acik)
     if KURU:
         return
     saatini_bekle(dt.datetime.fromisoformat(plan["zaman"]))
