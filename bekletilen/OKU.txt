@@ -1,0 +1,2 @@
+Hocam'in karari (27 Aralik 2026): karesel gonderiler bir sure bekliyor, oncelik Reel'lerde.
+Bu klasordekiler YAYINLANMAZ. Geri donus: klasoru yeni tarihle kuyruk/ altina tasi, plan.json 'zaman' alanini guncelle.

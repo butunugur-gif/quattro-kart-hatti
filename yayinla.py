@@ -4,10 +4,13 @@
 kuyruk/<klasör>/plan.json  →  {"zaman": "2026-12-02T21:00:00+03:00",
                                 "kartlar": ["01.jpg", ...], "storyler": ["s1.jpg", ...],
                                 "aciklama": "aciklama.txt"}
+REEL (27 Ara 2026): plan'da "reel": "<dosya>.mp4" + "kapak": "kapak.jpg" varsa iş bir Reel'dir. Video depoya girmez:
+taslak sürümde (REEL_SURUM) durur, koşu sırasında indirilip Meta'ya doğrudan yüklenir. Reel işi saatinden
+ERKEN_DK önce ele alınır (yükleme + işleme), TAM saatinde yayınlanır, "storyler" hemen ardından çıkar.
 Zamanı gelmiş ve içinde YAYINLANDI dosyası olmayan her klasör paylaşılır; sonra işaretlenir.
 KURU=1 → yalnız kapsayıcı oluşturur (Instagram'a hiçbir şey çıkmaz): bağlantı/görsel testi.
 """
-import datetime as dt, json, os, sys, time, urllib.parse, urllib.request
+import datetime as dt, json, os, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
 TOKEN = os.environ["IG_TOKEN"].replace("﻿", "").strip()
 IG = os.environ["IG_USER_ID"].replace("﻿", "").strip()
@@ -17,6 +20,8 @@ SADECE = [x.strip() for x in os.environ.get("SADECE", "").split(",") if x.strip(
 # GECİKME KAPISI: yuvasını bu kadar çok kaçıran iş yanlış saatte paylaşılmaz, ileri tarihe alınır
 TOLERANS = dt.timedelta(hours=float(os.environ.get("TOLERANS_SAAT", "2")))
 ERTELEME_SINIRI = int(os.environ.get("ERTELEME_SINIRI", "2"))
+ERKEN = dt.timedelta(minutes=float(os.environ.get("ERKEN_DK", "35")))
+REEL_SURUM = os.environ.get("REEL_SURUM", "reel-deposu")
 REPO = os.environ.get("GITHUB_REPOSITORY", "butunugur-gif/quattro-kart-hatti")
 API = "https://graph.facebook.com/v24.0/"
 HAM = "https://raw.githubusercontent.com/%s/main/" % REPO
@@ -55,6 +60,77 @@ def hazir_bekle(cid):
     raise RuntimeError("kapsayıcı zaman aşımı: %s" % cid)
 
 
+def surum_indir(ad, klasor):
+    """Reel videosunu taslak sürümden indirir (taslak = herkese kapalı; koşunun kendi anahtarı görür)."""
+    subprocess.run(["gh", "release", "download", REEL_SURUM, "-R", REPO, "-p", ad, "-D", klasor, "--clobber"],
+                   check=True, timeout=600)
+    yol = os.path.join(klasor, ad)
+    if not os.path.isfile(yol) or os.path.getsize(yol) < 1000000:
+        raise RuntimeError("Reel dosyası inmedi: %s" % ad)
+    return yol
+
+
+def video_yukle(cid, yol):
+    """Videoyu Meta'ya doğrudan yükler (rupload). Aynı kapsayıcıya baştan yükleme güvenlidir; 3 kez denenir."""
+    boy = os.path.getsize(yol)
+    for deneme in range(3):
+        with open(yol, "rb") as f:
+            r = urllib.request.Request(API.replace("graph.facebook.com", "rupload.facebook.com/ig-api-upload") + cid,
+                                       data=f, method="POST",
+                                       headers={"Authorization": "OAuth " + TOKEN, "offset": "0",
+                                                "file_size": str(boy), "Content-Length": str(boy),
+                                                "Content-Type": "application/octet-stream"})
+            try:
+                with urllib.request.urlopen(r, timeout=600) as y:
+                    d = json.load(y)
+                if d.get("success"):
+                    return
+                hata = json.dumps(d)[:300]
+            except urllib.error.HTTPError as e:
+                hata = e.read().decode(errors="replace")[:400]
+            except OSError as e:
+                hata = repr(e)[:300]
+        print("yükleme denemesi %d olmadı: %s" % (deneme + 1, hata))
+        time.sleep(20)
+    raise RuntimeError("Reel yüklenemedi: " + hata)
+
+
+def saatini_bekle(zaman):
+    kalan = (zaman - dt.datetime.now(dt.timezone.utc)).total_seconds()
+    if kalan > 0:
+        print("hazır; saatine %d sn var, bekleniyor" % kalan)
+        time.sleep(kalan)
+
+
+def reel_paylas(klasor, plan, ilr, yol):
+    """Reel'i yükler ve TAM saatinde yayınlar. Çift paylaşım olmasın: yayın düğmesine basmadan önce kapsayıcı
+    kaydedilir; sonraki koşu önce onun durumuna bakar."""
+    if ilr.get("gonderi"):
+        return
+    eski = ilr.get("reel_kap")
+    if eski and istek("%s?fields=status_code" % eski).get("status_code") == "PUBLISHED":
+        print("Reel önceki koşuda yayınlanmış; ikinci kez paylaşılmıyor")
+        ilr["gonderi"] = "kapsayici:" + eski
+        ilerleme_yaz(yol, ilr)
+        return
+    acik = open(os.path.join(yol, plan["aciklama"]), encoding="utf-8").read().strip()
+    with tempfile.TemporaryDirectory() as gecici:
+        video = surum_indir(plan["reel"], gecici)
+        kap = istek(IG + "/media", {"media_type": "REELS", "upload_type": "resumable", "caption": acik,
+                                    "cover_url": url(klasor, plan["kapak"]), "share_to_feed": "true"})["id"]
+        video_yukle(kap, video)
+    hazir_bekle(kap)
+    print("Reel kapsayıcı hazır:", kap)
+    if KURU:
+        return
+    saatini_bekle(dt.datetime.fromisoformat(plan["zaman"]))
+    ilr["reel_kap"] = kap
+    ilerleme_yaz(yol, ilr)
+    ilr["gonderi"] = istek(IG + "/media_publish", {"creation_id": kap})["id"]
+    ilerleme_yaz(yol, ilr)
+    print("PAYLAŞILDI Reel:", ilr["gonderi"])
+
+
 def ilerleme_oku(yol):
     p = os.path.join(yol, "ilerleme.json")
     return json.load(open(p, encoding="utf-8")) if os.path.isfile(p) else {}
@@ -72,6 +148,8 @@ def url(klasor, ad):
 def paylas(klasor, plan):
     yol = os.path.join("kuyruk", klasor)
     ilr = {} if KURU else ilerleme_oku(yol)
+    if plan.get("reel"):
+        reel_paylas(klasor, plan, ilr, yol)
     kartlar = plan.get("kartlar", [])
     if kartlar and not ilr.get("gonderi"):
         cocuk = [istek(IG + "/media", {"image_url": url(klasor, k), "is_carousel_item": "true"})["id"]
@@ -161,7 +239,8 @@ def main():
             continue
         plan = json.load(open(os.path.join(yol, "plan.json"), encoding="utf-8"))
         zaman = dt.datetime.fromisoformat(plan["zaman"])
-        if zaman > simdi and not KURU:
+        # Reel hazırlığı uzun sürer: saatinden ERKEN_DK önce ele alınır, tam saatinde yayınlanır
+        if zaman > simdi + (ERKEN if plan.get("reel") else dt.timedelta(0)) and not KURU:
             continue
         if KURU and SADECE and not any(x in klasor for x in SADECE):
             continue

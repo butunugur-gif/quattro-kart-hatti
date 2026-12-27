@@ -31,6 +31,7 @@ jobs:
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           KURU: ${{ github.event.inputs.kuru || '0' }}
           SADECE: ${{ github.event.inputs.klasor || '' }}
+          GH_TOKEN: ${{ github.token }}   # taslak surumdeki Reel videosunu indirmek icin
         run: python yayinla.py
       - name: Paylaşılanları işaretle
         if: always()   # paylaşım yarıda düşse bile yapılanlar kaydedilsin (çift paylaşım olmasın)

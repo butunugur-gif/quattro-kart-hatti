@@ -4,6 +4,7 @@ import datetime as dt, importlib.util, json, os, shutil, sys, tempfile
 sys.stdout.reconfigure(encoding="utf-8")
 
 BETIK = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "yayinla.py")
+KUYRUK_GERCEK = os.path.join(os.path.dirname(os.path.abspath(BETIK)), "kuyruk")
 os.environ["IG_TOKEN"], os.environ["IG_USER_ID"] = "test", "test"
 os.environ.pop("KURU", None); os.environ.pop("SADECE", None)
 
@@ -22,11 +23,13 @@ def yukle():
     return m, paylasilan
 
 
-def kur(kok, ad, zaman, kart=2, story=0, erteleme=None, ilerleme=None):
+def kur(kok, ad, zaman, kart=2, story=0, erteleme=None, ilerleme=None, reel=False):
     y = os.path.join(kok, "kuyruk", ad); os.makedirs(y)
     plan = {"zaman": zaman, "kartlar": ["%02d.jpg" % i for i in range(1, kart + 1)],
             "storyler": ["s%d.jpg" % i for i in range(1, story + 1)], "baslik": ad}
-    if plan["kartlar"]:
+    if reel:
+        plan.update(reel="x.mp4", kapak="kapak.jpg", kartlar=[])
+    if plan["kartlar"] or reel:
         plan["aciklama"] = "aciklama.txt"
         open(os.path.join(y, "aciklama.txt"), "w", encoding="utf-8").write("açıklama")
     if erteleme is not None:
@@ -82,6 +85,47 @@ try:
     m2.main()
     denetle("ikinci koşu · c hâlâ 12 Ara 19.00", "2026-12-12T19:00:00+03:00", oku(y3)["zaman"])
     denetle("ikinci koşu · c paylaşılmadı", False, os.path.exists(os.path.join(y3, "YAYINLANDI")))
+
+    # ── REEL (27 Ara 2026) ──
+    shutil.rmtree(os.path.join(kok, "kuyruk"))
+    r1 = kur(kok, "r1-erken", "2026-12-12T07:24:00+03:00", kart=0, story=1, reel=True)       # 15 dk sonra → hazırlanır
+    r2 = kur(kok, "r2-uzak", "2026-12-12T19:00:00+03:00", kart=0, story=1, reel=True)        # saatler sonra → dokunulmaz
+    r3 = kur(kok, "r3-kacti", "2026-12-11T19:00:00+03:00", kart=0, story=1, reel=True)       # 12 sa → ertelenir
+    r4 = kur(kok, "r4-cikmis", "2026-12-12T07:00:00+03:00", kart=0, story=1, reel=True, ilerleme={"reel_kap": "PUB1"})
+    r5 = kur(kok, "r5-kart-erken", "2026-12-12T07:24:00+03:00", kart=2)                      # kart erken çıkmaz
+    m3, p3 = yukle()
+    sira = []
+    m3.surum_indir = lambda ad, k: sira.append("indir") or "x"
+    m3.video_yukle = lambda cid, y: sira.append("yukle")
+    m3.saatini_bekle = lambda z: sira.append("bekle " + z.strftime("%H:%M"))
+    def istek3(yol, veri=None):
+        if yol.startswith("PUB1"):
+            return {"status_code": "PUBLISHED"}
+        if yol.endswith("media_publish"):
+            sira.append("yayinla")
+        elif veri:
+            sira.append("kap " + veri["media_type"])
+        return {"id": "K%d" % len(sira), "status_code": "FINISHED"}
+    m3.istek = istek3
+    m3.main()
+    denetle("reel · sıra: indir, yükle, saatini bekle, yayınla, hikâye",
+            ["indir", "kap REELS", "yukle", "bekle 07:24", "yayinla", "kap STORIES", "yayinla",   # r1
+             "kap STORIES", "yayinla"], sira)                                                       # r4: yalnız hikâye
+    denetle("reel · erken hazırlanan işaretlendi", True, os.path.exists(os.path.join(r1, "YAYINLANDI")))
+    denetle("reel · saati uzak olana dokunulmadı", False, os.path.exists(os.path.join(r2, "YAYINLANDI")))
+    denetle("reel · kaçan Reel kendi saatinde ertesi güne alındı (12 Ara dolu)", "2026-12-13T19:00:00+03:00", oku(r3)["zaman"])
+    denetle("reel · önceki koşuda çıkan ikinci kez paylaşılmadı", True, os.path.exists(os.path.join(r4, "YAYINLANDI")))
+    denetle("reel · kart gönderisi saatinden önce çıkmaz", False, os.path.exists(os.path.join(r5, "YAYINLANDI")))
+
+    # gerçek kuyruktaki Reel planları: dosyalar yerinde, açıklama sınırların içinde
+    for ad in sorted(os.listdir(KUYRUK_GERCEK)):
+        pj = os.path.join(KUYRUK_GERCEK, ad, "plan.json")
+        pl = json.load(open(pj, encoding="utf-8")) if os.path.isfile(pj) else {}
+        if pl.get("reel"):
+            met = open(os.path.join(KUYRUK_GERCEK, ad, pl["aciklama"]), encoding="utf-8").read()
+            denetle("reel planı · %s" % ad, (True, True, True),
+                    (all(os.path.isfile(os.path.join(KUYRUK_GERCEK, ad, x)) for x in [pl["kapak"]] + pl["storyler"]),
+                     len(met) <= 2200 and met.count("#") <= 5, "+03:00" in pl["zaman"]))
 finally:
     os.chdir(tempfile.gettempdir()); shutil.rmtree(kok, ignore_errors=True)
 

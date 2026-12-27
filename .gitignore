@@ -4,3 +4,4 @@ _gizli/
 *.secret
 ig.json
 .env
+__pycache__/
